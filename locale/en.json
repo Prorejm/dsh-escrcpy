@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Escrcpy device control",
+    "description": "Controls Android devices through Escrcpy's bundled madb MCP server (tools appear as mcp__escrcpy__*) and manages model providers in Escrcpy Copilot's config.json copilot section. Includes escrcpy_status, escrcpy_import_model and escrcpy_set_active_model. Requires Escrcpy on Windows; device actions use Escrcpy's own bundled adb/yadb stack and the connected Android device."
+  }
+}

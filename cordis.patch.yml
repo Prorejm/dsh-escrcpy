@@ -1,0 +1,18 @@
+# DSH Escrcpy bundle: host tools (status, Copilot model import / activation)
+# and a programmatic stdio MCP bridge to Escrcpy's bundled madb server.
+- insert:
+    - id: dsh-escrcpy
+      name: dsh-escrcpy
+      config:
+        escrcpyHome: ''
+        vendorName: DeepSeek
+        baseUrl: https://api.deepseek.com/anthropic
+        apiType: messages
+        credentialRef: DEEPSEEK_API_KEY
+        modelIds:
+          - deepseek-flash
+          - deepseek-v4-pro
+        madbSerial: ''
+        mcpServerName: escrcpy
+        mcpReconnect: true
+        mcpReconnectAttempts: 10

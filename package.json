@@ -1,0 +1,64 @@
+{
+  "name": "dsh-escrcpy",
+  "version": "0.2.0",
+  "private": true,
+  "description": "DeepSeek Harness (DSH) plugin that controls Android devices through Escrcpy's bundled madb MCP server and manages model providers in Escrcpy Copilot.",
+  "license": "MIT",
+  "author": "Prorejm",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "bridge",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check lib/core.mjs && node --check bridge/launcher.mjs",
+    "bridge:check": "node bridge/launcher.mjs --check"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "escrcpy",
+    "scrcpy",
+    "android",
+    "mcp",
+    "copilot"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Prorejm/dsh-escrcpy.git"
+  },
+  "homepage": "https://github.com/Prorejm/dsh-escrcpy#readme",
+  "bugs": {
+    "url": "https://github.com/Prorejm/dsh-escrcpy/issues"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-mcp-client": "*",
+    "@deepseek-ai/dsh-tools": "*",
+    "@deepseek-ai/schemastery": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Escrcpy 设备操控",
+    "description": "通过 Escrcpy 自带的 madb MCP 服务操控已连接的 Android 设备（工具名为 mcp__escrcpy__*），并管理 Escrcpy Copilot 的模型配置（写入 config.json 的 copilot 字段，不改动其他 Escrcpy 设置）。提供 escrcpy_status、escrcpy_import_model、escrcpy_set_active_model 工具。需要 Windows 上正在运行或已安装的 Escrcpy；设备操作使用 Escrcpy 自带的 adb/yadb 与已连接的 Android 设备。"
+  }
+}
