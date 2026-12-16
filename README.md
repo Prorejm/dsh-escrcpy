@@ -14,9 +14,14 @@ A [DeepSeek Harness](https://github.com/deepseek-ai) (DSH) plugin that lets DSH 
   - `escrcpy_status` — reports the Escrcpy installation, bundled `madb`/`adb`/`yadb` paths, MCP bridge status, and a key-free summary of Escrcpy Copilot's configured vendors/models/sessions-compatible settings.
   - `escrcpy_import_model` — upserts a vendor + models into the `copilot` section of Escrcpy's `config.json`; preserves every other setting, vendor, model and session. Defaults to DeepSeek (`deepseek-flash`, `deepseek-v4-pro`) on `https://api.deepseek.com/anthropic`.
   - `escrcpy_set_active_model` — switches the active model among already configured vendor/models.
+- **Escrcpy app and state inspection**
+  - `escrcpy_launch` — starts the Escrcpy desktop application (detached) when you want the GUI rather than only the headless MCP bridge.
+  - `escrcpy_devices` — lists the devices Escrcpy recorded in `config.json`, with serial, model, last known status and screen size.
+  - `escrcpy_copilot_sessions` — lists the Copilot conversation sessions Escrcpy stored (metadata only, no message bodies).
+- **Reliable installation discovery** — finds Escrcpy through an explicit override → `ESCRCPY_HOME` → a cached root → the running Escrcpy process → known install folders → **drive roots** (`D:\Escrcpy`) → the Windows uninstall registry → desktop/start-menu shortcuts → `%TEMP%` portable extraction dirs. The resolved root is cached in `~/.dsh/escrcpy-root.json` so later calls start instantly.
 - **Safe config writes** — tab-indented JSON, unique temp file + atomic rename, never prints API keys, preserves custom model names and token limits on update.
-- **System prompt guidance** — teaches the model the device-control workflow, coordinate convention and safety boundaries.
-- **Portable Escrcpy auto-discovery** — works when Escrcpy was launched from a random `%TEMP%` extraction directory.
+- **System prompt guidance** — teaches the model the complete device-control tool set, the coordinate convention and the safety boundaries.
+- **Full device tool catalogue in the prompt** — all 32 `madb` tools are listed by group, so the model knows what it can reach without a discovery round-trip.
 
 ## Requirements
 
@@ -68,6 +73,9 @@ Example prompts:
 | `escrcpy_status` | Locate Escrcpy and summarize Copilot config + MCP bridge status (API keys masked). Optional `escrcpyHome`, `configPath` overrides. |
 | `escrcpy_import_model` | Upsert a vendor and models in Escrcpy Copilot; optionally set active model / `maxSteps`. Resolves the API key from tool argument → DSH credentials → `~/.dsh/.credentials.yaml` → environment. |
 | `escrcpy_set_active_model` | Set `active` to an existing `vendorName::modelId`; validates both exist. |
+| `escrcpy_launch` | Start the Escrcpy desktop application from the detected installation. Optional `escrcpyHome` override. |
+| `escrcpy_devices` | List the devices Escrcpy recorded in `config.json` (serial, model, status, screen size). Optional `configPath` override. |
+| `escrcpy_copilot_sessions` | List the Copilot conversation sessions Escrcpy stored (metadata only). Optional `configPath` override. |
 
 ## Device tools (MCP)
 
@@ -83,7 +91,7 @@ All fields have defaults; edit the plugin row in the DSH profile's `cordis.patch
 
 | Field | Default | Description |
 | --- | --- | --- |
-| `escrcpyHome` | `""` | Directory containing `Escrcpy.exe`. Auto-detected from explicit override → `ESCRCPY_HOME` → running Escrcpy process → common install dirs → `%TEMP%` portable extraction dirs. |
+| `escrcpyHome` | `""` | Directory containing `Escrcpy.exe`. Auto-detected from explicit override → `ESCRCPY_HOME` → cached root (`~/.dsh/escrcpy-root.json`) → running Escrcpy process → common install dirs → drive roots (`D:\Escrcpy`) → Windows uninstall registry → desktop/start-menu shortcuts → `%TEMP%` portable extraction dirs. |
 | `configPath` | `""` | Escrcpy `config.json` path. Default `%APPDATA%\escrcpy\config.json` (or `$ESCRCPY_CONFIG_PATH`). |
 | `vendorName` | `DeepSeek` | Copilot vendor name to upsert / default for `escrcpy_set_active_model`. |
 | `baseUrl` | `https://api.deepseek.com/anthropic` | Model API base URL. |
@@ -112,6 +120,7 @@ The key is written to Escrcpy's own `config.json` (Escrcpy requires this); `escr
 ```
 DSH host process
  ├─ dsh-escrcpy (index.js) ── host tools: escrcpy_status / escrcpy_import_model / escrcpy_set_active_model
+ │                             escrcpy_launch / escrcpy_devices / escrcpy_copilot_sessions
  │    └─ @deepseek-ai/dsh-mcp-client (stdio)
  │         └─ bridge/launcher.mjs  ── discovers Escrcpy root
  │              └─ <Escrcpy>/Escrcpy.exe <Escrcpy>/resources/extra/common/madb/index.mjs
@@ -122,7 +131,7 @@ DSH host process
 ## Development
 
 ```bash
-npm test             # node --test (11 unit/integration tests, pure Node built-ins)
+npm test             # node --test (16 unit/integration tests, pure Node built-ins)
 npm run check        # node --check for index.js, lib/core.mjs, bridge/launcher.mjs
 node bridge/launcher.mjs --check --home "D:\path\to\Escrcpy"
 ```
@@ -138,7 +147,9 @@ dsh-escrcpy/
   bridge/launcher.mjs   # stdio bridge booting Escrcpy's madb with Escrcpy's Electron
   test/core.test.mjs    # unit/integration tests
   locale/en.json, zh.json
-  icon.svg
+  icon.svg              # DSH panel icon
+  assets/icon-180.png   # marketplace listing icon (raster)
+  assets/make_icon.py   # regenerates the PNG icons from the same design
 ```
 
 ## Limitations & security notes

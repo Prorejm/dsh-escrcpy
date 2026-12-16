@@ -27,6 +27,9 @@ import {
   escrcpyPaths,
   findEscrcpyRoot,
   importCopilotModel,
+  launchEscrcpy,
+  listCopilotSessions,
+  listKnownDevices,
   normalizeMcpServerName,
   readDshCredential,
   readEscrcpyConfig,
@@ -51,26 +54,112 @@ export const Config = z.object({
   mcpReconnectAttempts: z.number().default(10).description('Maximum consecutive reconnect attempts before the bridge gives up (1-100).'),
 });
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const LAUNCHER_PATH = fileURLToPath(new URL('./bridge/launcher.mjs', import.meta.url));
+
+/**
+ * Every tool the bundled madb MCP server exposes, grouped by purpose.
+ *
+ * The list mirrors the server's own `tools/list` output, so the agent knows
+ * what it can reach without a discovery round-trip.
+ */
+const MADB_TOOL_GROUPS = Object.freeze([
+  {
+    title: 'Discovery and status',
+    tools: [
+      ['device_list', 'List connected devices with serial, state and model.'],
+      ['device_info', 'Detailed hardware/software info of one device.'],
+      ['device_select', 'Choose the default target device for later calls.'],
+      ['get_screen_state', 'Foreground app, screen size and interactive elements.'],
+      ['get_foreground_app', 'Package and activity of the visible app.'],
+      ['get_orientation', 'Current display orientation and rotation settings.'],
+      ['screenshot', 'Capture the screen as an image.'],
+    ],
+  },
+  {
+    title: 'Input and gestures',
+    tools: [
+      ['tap', 'Tap at a point (fractions of the screen).'],
+      ['swipe', 'Swipe between two points.'],
+      ['long_press', 'Press and hold at a point.'],
+      ['drag', 'Press, move and release.'],
+      ['scroll', 'Scroll at a point; positive scrolls down.'],
+      ['pinch', 'Two-finger zoom in or out.'],
+      ['key_event', 'Send a key by name (HOME, BACK, ENTER, DPAD_*, ...).'],
+      ['input_text', 'Type Unicode text into the focused field.'],
+    ],
+  },
+  {
+    title: 'UI semantics',
+    tools: [
+      ['ui_dump', 'Dump the accessibility hierarchy (XML or JSON).'],
+      ['ui_find_element', 'Search the hierarchy by text, resource id, class or description.'],
+      ['ui_tap', 'Find an element and tap it atomically.'],
+      ['ui_wait_for', 'Poll the hierarchy until an element appears.'],
+    ],
+  },
+  {
+    title: 'Apps, shell and files',
+    tools: [
+      ['app_start', 'Launch an app by package (optionally with an activity).'],
+      ['app_stop', 'Force-stop an app.'],
+      ['app_list', 'List installed apps, filtered by system or third-party.'],
+      ['app_install', 'Install an APK from the host machine.'],
+      ['app_uninstall', 'Uninstall a third-party app.'],
+      ['shell_exec', 'Run a shell command through ADB (output truncated).'],
+      ['file_push', 'Copy a host file to the device.'],
+      ['file_pull', 'Copy a device file to the host.'],
+      ['file_list', 'List a directory on the device.'],
+      ['clipboard_get', 'Read the device clipboard.'],
+      ['clipboard_set', 'Write the device clipboard.'],
+      ['open_url', 'Open a URL or deep link in the device browser.'],
+    ],
+  },
+  {
+    title: 'Screen orientation',
+    tools: [
+      ['set_orientation', 'Lock the screen to portrait, landscape or reverse.'],
+    ],
+  },
+]);
 
 function buildDevicePrompt(serverName) {
   const prefix = `mcp__${serverName}__`;
+  const toolLines = MADB_TOOL_GROUPS
+    .map((group) => {
+      const items = group.tools
+        .map(([tool, description]) => `- \`${prefix}${tool}\`: ${description}`)
+        .join('\n');
+      return `**${group.title}**\n${items}`;
+    })
+    .join('\n\n');
+
   return [
     '## Escrcpy Android device control',
     '',
     `You have an MCP server named "${serverName}" that exposes Escrcpy's bundled madb Android device-control tools.`,
-    `The tools are named \`${prefix}<tool>\` (for example \`${prefix}device_list\`, \`${prefix}device_info\`, \`${prefix}get_screen_state\`, \`${prefix}screenshot\`, \`${prefix}tap\`, \`${prefix}swipe\`, \`${prefix}input_text\`, \`${prefix}key_event\`, \`${prefix}app_start\`, \`${prefix}ui_dump\`, \`${prefix}ui_find_element\`, \`${prefix}ui_tap\`, \`${prefix}shell_exec\`).`,
-    'The connected Android device is controlled through the same local Escrcpy/ADB stack the user sees on screen. Tools work on the active device; if several devices are attached, inspect `device_list` and use the device-selection tool rather than guessing.',
+    `The tools are named \`${prefix}<tool>\`.`,
     '',
-    'Workflow:',
-    `1. Call \`${prefix}get_screen_state\` (or \`${prefix}screenshot\` when visual confirmation helps) before acting, and again after actions to confirm the result.`,
+    '### Available tools',
+    '',
+    toolLines,
+    '',
+    '### Rules',
+    '',
+    '1. The connected Android device is controlled through the same local Escrcpy/ADB stack the user sees on screen. Tools work on the active device; if several devices are attached, call `device_list` and then `device_select` rather than guessing.',
     '2. Touch coordinates (`tap`, `swipe`, `long_press`, `drag`, `scroll`, `pinch`) are fractions from 0 to 1 of the screen size, with (0,0) at the top-left. `get_screen_state` elements report their bounds in device pixels; convert before tapping.',
     '3. Prefer semantic/UI tools (`ui_dump`, `ui_find_element`, `ui_tap`, `ui_wait_for`, `get_foreground_app`) over blind coordinate taps. Prefer `input_text` over shell-based typing so Unicode works.',
-    '4. Do not install, uninstall, or modify apps, change system settings, or run destructive shell commands unless the user explicitly asks. Read `shell_exec` output carefully before continuing.',
+    '4. `app_install`, `app_uninstall`, `app_stop`, `clipboard_set`, `set_orientation` and `shell_exec` change the device. Do not run them, and do not run destructive shell commands, unless the user explicitly asks. Read `shell_exec` output carefully before continuing.',
     '5. Report what actually happened on the device. If a tool is unavailable or the device is disconnected, say so plainly and check `escrcpy_status`.',
     '',
-    "Configuration tools: `escrcpy_status` reports the detected Escrcpy installation, the bundled madb/adb paths, and a key-free summary of Escrcpy Copilot's model configuration. `escrcpy_import_model` imports a model provider (DeepSeek by default) into Escrcpy's `copilot` config section while preserving all other Escrcpy settings. `escrcpy_set_active_model` switches the active Copilot model among already-configured vendors and models.",
+    '### Configuration tools',
+    '',
+    '- `escrcpy_status`: detected Escrcpy installation, bundled madb/adb paths, and a key-free summary of Escrcpy Copilot\'s model configuration.',
+    '- `escrcpy_launch`: start the Escrcpy desktop application when it is not running.',
+    '- `escrcpy_devices`: list the devices Escrcpy has recorded, with their last known state.',
+    '- `escrcpy_copilot_sessions`: list the Copilot conversation sessions Escrcpy stored.',
+    '- `escrcpy_import_model`: import a model provider (DeepSeek by default) into Escrcpy\'s `copilot` config section while preserving all other Escrcpy settings.',
+    '- `escrcpy_set_active_model`: switch the active Copilot model among already-configured vendors and models.',
   ].join('\n');
 }
 
@@ -173,6 +262,43 @@ function renderSetActive(_args, value) {
     lines.push(`  - ${model.id} (${model.name}) -> ${model.url}`);
   }
   lines.push('Escrcpy Copilot watches config.json and refreshes automatically when already open.');
+  return [{ type: 'text', text: lines.join('\n') }];
+}
+
+function renderLaunch(_args, value) {
+  const lines = [];
+  lines.push(value.ok ? 'Escrcpy started.' : 'Escrcpy could not be started.');
+  lines.push(`Executable: ${value.exe}`);
+  if (value.pid) lines.push(`Process id: ${value.pid}`);
+  if (value.hint) lines.push(value.hint);
+  return [{ type: 'text', text: lines.join('\n') }];
+}
+
+function renderDevices(_args, value) {
+  const lines = [];
+  lines.push(`Escrcpy config: ${value.configPath}`);
+  lines.push(`Known devices: ${value.devices.length}`);
+  if (value.devices.length === 0) {
+    lines.push('(no devices recorded yet; connect a device with USB debugging enabled)');
+  }
+  for (const device of value.devices) {
+    const size = device.screenWidth && device.screenHeight ? `${device.screenWidth}x${device.screenHeight}` : 'unknown size';
+    lines.push(`- ${device.serial}${device.name ? ` (${device.name})` : ''}: ${device.status || 'unknown'}${device.wifi ? ' wifi' : ''}, ${size}`);
+  }
+  if (value.hint) lines.push(value.hint);
+  return [{ type: 'text', text: lines.join('\n') }];
+}
+
+function renderSessions(_args, value) {
+  const lines = [];
+  lines.push(`Escrcpy config: ${value.configPath}`);
+  lines.push(`Copilot sessions: ${value.sessions.length}`);
+  if (value.sessions.length === 0) lines.push('(no Copilot session stored yet)');
+  for (const session of value.sessions) {
+    const title = session.title ? ` "${session.title}"` : '';
+    lines.push(`- ${session.serial}${title}: ${session.messageCount} message(s)${session.updatedAt ? `, updated ${session.updatedAt}` : ''}`);
+  }
+  if (value.hint) lines.push(value.hint);
   return [{ type: 'text', text: lines.join('\n') }];
 }
 
@@ -478,6 +604,109 @@ export function apply(ctx, config) {
           configured: result.copilot.configured,
           vendor: result.vendor,
           models: result.vendor?.models ?? [],
+        };
+      },
+    }));
+  });
+
+  // ---- host tool: launch the Escrcpy application -------------------------
+  ctx.inject(['tools'], (sctx) => {
+    sctx.tools.register(defineTool({
+      name: 'escrcpy_launch',
+      description:
+        'Start the Escrcpy desktop application from the detected installation. '
+        + 'Use it when Escrcpy is not running and the user wants the GUI (device mirroring, Copilot panel) rather than only the headless MCP bridge.',
+      parameters: {
+        escrcpyHome: {
+          type: 'string',
+          description: 'Optional Escrcpy installation directory override for this call (folder containing Escrcpy.exe).',
+        },
+      },
+      output: {
+        schema: { type: 'json' },
+        render: renderLaunch,
+      },
+      async execute(args) {
+        const root = discoverRoot(args?.escrcpyHome ?? '');
+        if (!root) {
+          return {
+            ok: false,
+            exe: '',
+            pid: null,
+            hint: 'Escrcpy installation not found. Start Escrcpy manually, or set escrcpyHome in the plugin config.',
+          };
+        }
+        const result = launchEscrcpy({ root });
+        return {
+          ok: result.ok,
+          exe: result.exe,
+          pid: result.pid,
+          root: result.root,
+          hint: 'Escrcpy keeps running in the background; it is not stopped by this tool.',
+        };
+      },
+    }));
+  });
+
+  // ---- host tool: known devices -----------------------------------------
+  ctx.inject(['tools'], (sctx) => {
+    sctx.tools.register(defineTool({
+      name: 'escrcpy_devices',
+      description:
+        "List the Android devices Escrcpy has recorded in its config.json, with serial, model, last known connection state and screen size. "
+        + 'Use it to find the serial of the device to control, or to check whether the phone is currently connected.',
+      parameters: {
+        configPath: {
+          type: 'string',
+          description: 'Optional Escrcpy config.json path override for this call.',
+        },
+      },
+      output: {
+        schema: { type: 'json' },
+        render: renderDevices,
+      },
+      async execute(args) {
+        const configPath = resolveConfigPath(args?.configPath ?? '');
+        const { exists, config } = readEscrcpyConfig(configPath);
+        const devices = listKnownDevices(config);
+        return {
+          ok: true,
+          configPath,
+          configExists: exists,
+          devices,
+          hint: 'The recorded state is Escrcpy\'s last known value; call mcp__<server>__device_list for the live connection state.',
+        };
+      },
+    }));
+  });
+
+  // ---- host tool: Copilot sessions --------------------------------------
+  ctx.inject(['tools'], (sctx) => {
+    sctx.tools.register(defineTool({
+      name: 'escrcpy_copilot_sessions',
+      description:
+        "List the Copilot conversation sessions Escrcpy stored in config.json, with the device serial, title, message count and update time. "
+        + 'Use it to see the conversation history Escrcpy Copilot kept for a device.',
+      parameters: {
+        configPath: {
+          type: 'string',
+          description: 'Optional Escrcpy config.json path override for this call.',
+        },
+      },
+      output: {
+        schema: { type: 'json' },
+        render: renderSessions,
+      },
+      async execute(args) {
+        const configPath = resolveConfigPath(args?.configPath ?? '');
+        const { exists, config } = readEscrcpyConfig(configPath);
+        const sessions = listCopilotSessions(config);
+        return {
+          ok: true,
+          configPath,
+          configExists: exists,
+          sessions,
+          hint: 'Only session metadata is reported; message contents stay in Escrcpy.',
         };
       },
     }));

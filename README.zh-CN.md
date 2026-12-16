@@ -14,9 +14,14 @@
   - `escrcpy_status`：报告 Escrcpy 安装位置、`madb`/`adb`/`yadb` 路径、MCP 桥接状态，以及 Copilot 已配置厂商/模型的脱敏摘要（绝不返回 API Key）。
   - `escrcpy_import_model`：向 Escrcpy `config.json` 的 `copilot` 字段新增或更新指定 vendor + models，保留其他所有 Escrcpy 设置、vendor、model、session。默认导入 DeepSeek（`deepseek-flash`、`deepseek-v4-pro`），接口为 `https://api.deepseek.com/anthropic`。
   - `escrcpy_set_active_model`：在已配置的 vendor/model 之间切换当前模型。
+- **Escrcpy 应用与状态查看**
+  - `escrcpy_launch`：启动 Escrcpy 桌面程序（独立进程），用于需要图形界面而非仅用无头 MCP 桥接的场景。
+  - `escrcpy_devices`：列出 Escrcpy 在 `config.json` 中记录的设备（序列号、型号、状态、分辨率）。
+  - `escrcpy_copilot_sessions`：列出 Escrcpy 保存的 Copilot 会话（仅元数据，不含消息正文）。
+- **更可靠的安装探测** —— 探测顺序：显式覆盖 → `ESCRCPY_HOME` → 缓存的根目录 → 运行中的 Escrcpy 进程 → 常见安装目录 → **磁盘根目录**（`D:\Escrcpy`）→ Windows 卸载注册表 → 桌面/开始菜单快捷方式 → `%TEMP%` 便携解压目录。探测结果缓存在 `~/.dsh/escrcpy-root.json`，后续调用可立即返回。
 - **安全写入配置** —— 与 Electron Store 一致的 tab 缩进，唯一临时文件 + 原子重命名；工具结果不泄露 API Key；更新时保留已有模型的自定义名称与 token 限制。
 - **系统提示词** —— 告知模型设备操控流程、坐标约定和安全边界。
-- **便携版 Escrcpy 自动探测** —— 支持从随机 `%TEMP%` 解压目录启动的便携版 Escrcpy。
+- **提示词内置完整工具清单** —— 32 个 `madb` 工具按类别全部列出，模型无需额外探测即可知道可用能力。
 
 ## 环境要求
 
@@ -68,6 +73,9 @@ cd dsh-escrcpy
 | `escrcpy_status` | 探测 Escrcpy 并汇总 Copilot 配置与 MCP 桥接状态（API Key 脱敏）。可选 `escrcpyHome`、`configPath` 覆盖。 |
 | `escrcpy_import_model` | 在 Escrcpy Copilot 中新增/更新 vendor 与 models，可设置 active 模型和 `maxSteps`。API Key 解析顺序：工具参数 → DSH 凭据 → `~/.dsh/.credentials.yaml` → 环境变量。 |
 | `escrcpy_set_active_model` | 将 `active` 设为已存在的 `vendorName::modelId`，并校验两者存在。 |
+| `escrcpy_launch` | 从探测到的安装目录启动 Escrcpy 桌面程序。可选 `escrcpyHome` 覆盖。 |
+| `escrcpy_devices` | 列出 Escrcpy 在 `config.json` 中记录的设备（序列号、型号、状态、分辨率）。可选 `configPath` 覆盖。 |
+| `escrcpy_copilot_sessions` | 列出 Escrcpy 保存的 Copilot 会话（仅元数据）。可选 `configPath` 覆盖。 |
 
 ## 设备工具（MCP）
 
@@ -83,7 +91,7 @@ cd dsh-escrcpy
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
-| `escrcpyHome` | `""` | 含 `Escrcpy.exe` 的目录。自动探测顺序：显式覆盖 → `ESCRCPY_HOME` → 运行中的 Escrcpy 进程 → 常见安装目录 → `%TEMP%` 便携解压目录。 |
+| `escrcpyHome` | `""` | 含 `Escrcpy.exe` 的目录。自动探测顺序：显式覆盖 → `ESCRCPY_HOME` → 缓存的根目录（`~/.dsh/escrcpy-root.json`）→ 运行中的 Escrcpy 进程 → 常见安装目录 → 磁盘根目录（`D:\Escrcpy`）→ Windows 卸载注册表 → 桌面/开始菜单快捷方式 → `%TEMP%` 便携解压目录。 |
 | `configPath` | `""` | Escrcpy `config.json` 路径。默认 `%APPDATA%\escrcpy\config.json`（或 `$ESCRCPY_CONFIG_PATH`）。 |
 | `vendorName` | `DeepSeek` | 要写入的 Copilot 厂商名 / `escrcpy_set_active_model` 的默认厂商。 |
 | `baseUrl` | `https://api.deepseek.com/anthropic` | 模型接口地址。 |
@@ -112,6 +120,7 @@ Key 会写入 Escrcpy 自己的 `config.json`（Escrcpy 要求如此）；`escrc
 ```
 DSH 宿主进程
  ├─ dsh-escrcpy (index.js) ── 宿主工具：escrcpy_status / escrcpy_import_model / escrcpy_set_active_model
+ │                             escrcpy_launch / escrcpy_devices / escrcpy_copilot_sessions
  │    └─ @deepseek-ai/dsh-mcp-client (stdio)
  │         └─ bridge/launcher.mjs  ── 发现 Escrcpy 根目录
  │              └─ <Escrcpy>/Escrcpy.exe <Escrcpy>/resources/extra/common/madb/index.mjs
@@ -122,7 +131,7 @@ DSH 宿主进程
 ## 开发
 
 ```bash
-npm test             # node --test（11 个单元/集成测试，仅依赖 Node 内置模块）
+npm test             # node --test（16 个单元/集成测试，仅依赖 Node 内置模块）
 npm run check        # 对 index.js、lib/core.mjs、bridge/launcher.mjs 做语法检查
 node bridge/launcher.mjs --check --home "D:\path\to\Escrcpy"
 ```
@@ -138,7 +147,9 @@ dsh-escrcpy/
   bridge/launcher.mjs   # stdio 桥接：用 Escrcpy 自带 Electron 启动 madb
   test/core.test.mjs    # 单元/集成测试
   locale/en.json, zh.json
-  icon.svg
+  icon.svg              # DSH 面板图标
+  assets/icon-180.png   # 插件市场列表图标（位图）
+  assets/make_icon.py   # 按同一设计重新生成 PNG 图标
 ```
 
 ## 限制与安全提示

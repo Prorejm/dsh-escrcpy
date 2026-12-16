@@ -7,16 +7,23 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_MAX_STEPS,
+  driveRoots,
   escrcpyConfigPath,
   escrcpyPaths,
   findEscrcpyRoot,
   importCopilotModel,
   isEscrcpyRoot,
+  launchEscrcpy,
+  listCopilotSessions,
+  listKnownDevices,
   madbEnv,
   normalizeMcpServerName,
   parseCredentialRefs,
   readEscrcpyConfig,
+  registryInstallRoots,
+  rootCachePath,
   setActiveModel,
+  shortcutRoots,
   splitActive,
   summarizeCopilot,
   writeJsonAtomic,
@@ -340,4 +347,108 @@ test('escrcpyConfigPath honours ESCRCPY_CONFIG_PATH and defaults to APPDATA on W
   if (process.platform === 'win32' && process.env.APPDATA) {
     assert.equal(escrcpyConfigPath(), path.join(process.env.APPDATA, 'escrcpy', 'config.json'));
   }
+});
+
+test('listKnownDevices reports the devices Escrcpy recorded in config.json', () => {
+  const devices = listKnownDevices({
+    device: {
+      SK6LGMX8ORON6TIR: {
+        id: 'SK6LGMX8ORON6TIR',
+        type: 'offline',
+        status: 'offline',
+        name: '2602BRT18C',
+        model: 'device:dash',
+        product: 'model:2602BRT18C',
+        path: 'product:dash',
+        serialNo: 'SK6LGMX8ORON6TIR',
+        screenWidth: 1280,
+        screenHeight: 2772,
+        wifi: false,
+      },
+      'OTHER-SERIAL': { serialNo: 'OTHER-SERIAL', status: 'device', name: 'Pixel' },
+      broken: 'not-an-object',
+    },
+  });
+
+  assert.equal(devices.length, 2);
+  assert.deepEqual(devices[0], {
+    serial: 'SK6LGMX8ORON6TIR',
+    name: '2602BRT18C',
+    model: 'device:dash',
+    product: 'model:2602BRT18C',
+    path: 'product:dash',
+    status: 'offline',
+    online: false,
+    wifi: false,
+    screenWidth: 1280,
+    screenHeight: 2772,
+  });
+  assert.equal(devices[1].serial, 'OTHER-SERIAL');
+  assert.equal(devices[1].online, true);
+  assert.equal(devices[1].screenWidth, null);
+  assert.deepEqual(listKnownDevices({}), []);
+  assert.deepEqual(listKnownDevices(null), []);
+});
+
+test('listCopilotSessions reports session metadata without message bodies', () => {
+  const sessions = listCopilotSessions({
+    copilot: {
+      sessions: {
+        'SK6LGMX8ORON6TIR': {
+          serial: 'SK6LGMX8ORON6TIR',
+          title: 'Unlock the phone',
+          messages: [{ role: 'user' }, { role: 'assistant' }],
+          updatedAt: '2026-12-16T04:00:00.000Z',
+        },
+        OTHER: { timestamp: 1767225600000 },
+        broken: 'not-an-object',
+      },
+    },
+  });
+
+  assert.equal(sessions.length, 3);
+  assert.equal(sessions[0].serial, 'SK6LGMX8ORON6TIR');
+  assert.equal(sessions[0].title, 'Unlock the phone');
+  assert.equal(sessions[0].messageCount, 2);
+  assert.equal(sessions[0].updatedAt, '2026-12-16T04:00:00.000Z');
+  assert.equal(sessions[1].key, 'OTHER');
+  assert.equal(sessions[1].title, '');
+  assert.equal(sessions[1].messageCount, 0);
+  assert.equal(sessions[1].updatedAt, '2026-01-01T00:00:00.000Z');
+  assert.equal(sessions[2].key, 'broken');
+  assert.deepEqual(listCopilotSessions({}), []);
+});
+
+test('root cache path follows DSH_HOME and discovery honours the cache', (t) => {
+  const previousHome = process.env.DSH_HOME;
+  const previousCache = process.env.ESCRCPY_ROOT_CACHE_PATH;
+  const dir = tempDir(t);
+  try {
+    process.env.DSH_HOME = path.join(dir, 'dsh-home');
+    delete process.env.ESCRCPY_ROOT_CACHE_PATH;
+    assert.equal(rootCachePath(), path.join(dir, 'dsh-home', 'escrcpy-root.json'));
+    assert.equal(fs.existsSync(rootCachePath()), false);
+  } finally {
+    if (previousHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = previousHome;
+    if (previousCache === undefined) delete process.env.ESCRCPY_ROOT_CACHE_PATH;
+    else process.env.ESCRCPY_ROOT_CACHE_PATH = previousCache;
+  }
+});
+
+test('drive, registry and shortcut probes return arrays without throwing', () => {
+  const drives = driveRoots(4);
+  assert.ok(Array.isArray(drives));
+  for (const drive of drives) assert.equal(typeof drive, 'string');
+  const registry = registryInstallRoots(4000);
+  assert.ok(Array.isArray(registry));
+  const shortcuts = shortcutRoots(4000);
+  assert.ok(Array.isArray(shortcuts));
+});
+
+test('launchEscrcpy refuses to start a missing executable', () => {
+  assert.throws(
+    () => launchEscrcpy({ root: path.join(os.tmpdir(), 'dsh-escrcpy-not-here') }),
+    /Escrcpy executable not found/,
+  );
 });

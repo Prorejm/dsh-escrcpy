@@ -1,6 +1,6 @@
 {
   "name": "dsh-escrcpy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "DeepSeek Harness (DSH) plugin that controls Android devices through Escrcpy's bundled madb MCP server and manages model providers in Escrcpy Copilot.",
   "license": "MIT",
@@ -10,7 +10,8 @@
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./assets/*.png": "./assets/*.png"
   },
   "files": [
     "index.js",
@@ -19,6 +20,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "assets/*.png",
     "README.md",
     "README.zh-CN.md",
     "CHANGELOG.md",
